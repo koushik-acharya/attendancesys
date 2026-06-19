@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Attendance Dashboard</title>
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='style.css') }}"
+    >
+</head>
+
+<body>
+
+<div class="sidebar">
+    <h2>Attendance System</h2>
+
+    <a href="/">Home</a>
+    <a href="/view_attendance">View Attendance</a>
+</div>
+
+<div class="main">
+
+    <div class="topbar">
+        <h1>Dashboard</h1>
+    </div>
+
+    <div class="cards">
+
+        <div class="card">
+            <h2>Subjects</h2>
+            <p>{{ subjects|length }}</p>
+        </div>
+
+        <div class="card">
+            <h2>Status</h2>
+            <p>Active</p>
+        </div>
+
+    </div>
+
+    <div class="form-box">
+
+        <h2>Start Attendance</h2>
+
+        <form id="scannerForm">
+
+            <select id="subject" name="subject" required>
+                <option value="">Select Subject</option>
+
+                {% for subject in subjects %}
+                <option value="{{ subject }}">
+                    {{ subject }}
+                </option>
+                {% endfor %}
+            </select>
+
+            <button type="submit">
+                Start Scanner
+            </button>
+
+        </form>
+
+        <div id="reader" style="width:350px; margin-top:20px;"></div>
+
+        <h3 id="result"></h3>
+
+        <button onclick="calculatePercentage()">
+            Calculate Percentage
+        </button>
+
+        <button onclick="generateReport()">
+            Generate Report
+        </button>
+
+    </div>
+
+</div>
+<div id="toast" class="toast"></div>
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<script>
+let scanner = null;
+let selectedSubject = "";
+let scannedStudents = new Set();
+
+document
+.getElementById("scannerForm")
+.addEventListener("submit", async function(e) {
+
+    e.preventDefault();
+
+    selectedSubject = document
+    .getElementById("subject")
+    .value;
+
+    if (!selectedSubject) {
+        showToast("Please select subject", "error");
+        return;
+    }
+
+    const formData = new FormData(this);
+
+    const response = await fetch("/start_scanner", {
+        method: "POST",
+        body: formData
+    });
+
+    const data = await response.json();
+
+    showToast(data.message, data.success ? "success" : "error");
+
+    if (!data.success) {
+        return;
+    }
+
+    startCameraScanner();
+});
+
+function startCameraScanner() {
+
+    if (scanner !== null) {
+        scanner.stop();
+    }
+
+    scannedStudents.clear();
+
+    scanner = new Html5Qrcode("reader");
+
+    scanner.start(
+        {
+            facingMode: "environment"
+        },
+        {
+            fps: 10,
+            qrbox: 250
+        },
+        async function(decodedText) {
+
+            let srn = decodedText.trim();
+
+            if (scannedStudents.has(srn)) {
+                return;
+            }
+
+            scannedStudents.add(srn);
+
+            const response = await fetch("/mark_attendance", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    srn: srn,
+                    subject: selectedSubject
+                })
+            });
+
+            const data = await response.json();
+
+            document.getElementById("result").innerText = data.message;
+
+            if (!data.success) {
+                scannedStudents.delete(srn);
+            }
+        },
+        function(error) {
+        }
+    );
+}
+
+function showToast(message, type = "success") {
+    const toast = document.getElementById("toast");
+
+    toast.innerText = message;
+    toast.className = "toast show " + type;
+
+    setTimeout(() => {
+        toast.className = "toast";
+    }, 2500);
+}
+
+async function calculatePercentage() {
+
+    const response = await fetch("/calculate_percentage");
+
+    const data = await response.json();
+
+    showToast(data.message, "success");
+}
+
+async function generateReport() {
+
+    const response = await fetch("/generate_report");
+
+    const data = await response.json();
+
+    showToast(data.message, data.success ? "success" : "error");
+}
+
+</script>
+
+</body>
+</html>
